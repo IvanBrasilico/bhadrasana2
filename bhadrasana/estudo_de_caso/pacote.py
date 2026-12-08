@@ -9,12 +9,16 @@ as infrações e o resultado.
 De onde vêm os casos:
 
 - de uma Ficha (`ficha_id`);
+- de uma Operação (`operacao_id`, 07/12/2026);
 - ou das `quantidade` maiores Operações do Dashboard de Operações (flags "Operação..."), pelo
-  valor das colunas Valor TG + Valor Multas da tela, com as Fichas abertas no `ano` ou sem filtro
-  (o padrão da tela). "Fichas pendentes" e "Fichas sem operação informada" não são Operações e
-  ficam de fora. Cada Operação vira um caso: a Ficha de maior valor dela (a Ficha principal) dá os
-  documentos, o escaneamento e as fotos; a Operação dá o contexto (totais, fiscalizados, as outras
-  Fichas).
+  valor das colunas Valor TG + Valor Multas da tela, com as Fichas abertas no `ano`, no período
+  da tela (`inicio`/`fim`) ou sem filtro (o padrão da tela). "Fichas pendentes" e "Fichas sem
+  operação informada" não são Operações e ficam de fora. Cada Operação vira um caso: a Ficha de
+  maior valor dela (a Ficha principal) dá os documentos, o escaneamento e as fotos; a Operação dá
+  o contexto (totais, fiscalizados, as outras Fichas).
+
+Quem gera: o script `bhadrasana/scripts/estudo_de_caso.py` e os botões da tela Dashboard de
+Operações (rota `estudos_de_caso_zip`, em routes/operacoes_dashboard.py, 07/12/2026).
 
 O ZIP::
 
@@ -57,7 +61,7 @@ from bhadrasana.models import operacoes_dashboard as od
 from bhadrasana.models.ovr import Enumerado, OVR, TipoResultado
 from bhadrasana.models.rvf import RVF
 from bhadrasana.models.virasana_manager import get_imagens_container
-from bhadrasana.routes.operacoes_dashboard import descreve_periodo
+from bhadrasana.routes.operacoes_dashboard import ano_inteiro, descreve_periodo
 from virasana.integracao.mercante.mercantealchemy import Conhecimento, Item, Manifesto, \
     NCMItem, TIPOS_BL, TIPOS_TRAFEGO
 
@@ -308,6 +312,9 @@ def reduz_imagem(conteudo: bytes, lado: int, so_se_maior: bool = False) -> bytes
     with Image.open(io.BytesIO(conteudo)) as original:
         if so_se_maior and max(original.size) <= lado and original.format == 'JPEG':
             return conteudo
+        # JPEG grande (foto de celular): já decodifica em 1/2, 1/4 ou 1/8, bem mais rápido; a
+        # tela gera o pacote dentro do tempo de resposta do servidor
+        original.draft(None, (lado, lado))
         imagem = ImageOps.exif_transpose(original)
         if imagem.mode not in ('RGB', 'L'):
             imagem = imagem.convert('RGB')
@@ -941,6 +948,21 @@ def resumo_da_operacao(session, operacao, dados: dict, inicio, fim, principal_id
     }
 
 
+def operacao_escolhida(session, operacao_id: int, inicio: Optional[date] = None,
+                       fim: Optional[date] = None) -> list:
+    """[(Operação, dados do Dashboard)] de uma Operação, mesmo sem valor (uma apreensão de droga
+    não tem Valor TG). Só as flags "Operação..."; as categorias virtuais não são Operações."""
+    operacao = next((flag for flag in od.listar_operacoes(session)
+                     if flag.id == operacao_id and flag.id > 0), None)
+    if operacao is None:
+        raise ValueError(f'Operação {operacao_id} não encontrada.')
+    dados = od.monta_dashboard_operacao(session, operacao.id, inicio, fim)
+    if not dados['ovrs']:
+        raise ValueError(f'{operacao.nome}: nenhuma Ficha aberta no período '
+                         f'({descreve_periodo(inicio, fim)}).')
+    return [(operacao, dados)]
+
+
 def periodo_do_ano(ano: Optional[int]) -> tuple:
     return (date(ano, 1, 1), date(ano, 12, 31)) if ano else (None, None)
 
@@ -1012,12 +1034,8 @@ def texto_da_skill() -> str:
     return ARQUIVO_SKILL.read_text(encoding='utf-8')
 
 
-def casos_das_operacoes(session, mongodb, mongo_risco, refs: Referencias, inicio, fim,
-                        quantidade: int, quantidade_fotos: int) -> list:
-    operacoes = maiores_operacoes(session, inicio, fim, quantidade)
-    if not operacoes:
-        raise ValueError('Nenhuma Operação com Valor TG ou Valor Multas '
-                         f'({descreve_periodo(inicio, fim)}).')
+def casos_das_operacoes(session, mongodb, mongo_risco, refs: Referencias, operacoes: list,
+                        inicio, fim, quantidade_fotos: int) -> list:
     casos = []
     for numero, (operacao, dados) in enumerate(operacoes, 1):
         principal = ficha_principal(dados)
@@ -1047,8 +1065,11 @@ def monta_indice(casos: list, origem: dict, refs: Referencias, quantidade_fotos:
     ])
 
 
-def grava_zip(destino: Path, indice: dict, casos: list):
-    destino.parent.mkdir(parents=True, exist_ok=True)
+def grava_zip(destino, indice: dict, casos: list):
+    """`destino`: o caminho do ZIP ou um arquivo binário aberto (a tela usa um BytesIO)."""
+    if isinstance(destino, (str, Path)):
+        destino = Path(destino)
+        destino.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destino, 'w', compression=zipfile.ZIP_DEFLATED) as arquivo_zip:
         arquivo_zip.writestr('SKILL.md', texto_da_skill())
         arquivo_zip.writestr('indice.json', em_json(indice))
@@ -1059,16 +1080,37 @@ def grava_zip(destino: Path, indice: dict, casos: list):
                 arquivo_zip.writestr(caminho, conteudo, compress_type=zipfile.ZIP_STORED)
 
 
+def operacoes_do_pacote(session, operacao_id: Optional[int], inicio, fim,
+                        quantidade: int) -> tuple:
+    """(Operações, modo, critério): a Operação pedida ou as `quantidade` maiores do período."""
+    if operacao_id:
+        return (operacao_escolhida(session, operacao_id, inicio, fim), 'operacao',
+                'a Ficha de maior Valor TG + Valor Multas da Operação é o caso')
+    operacoes = maiores_operacoes(session, inicio, fim, quantidade)
+    if not operacoes:
+        raise ValueError('Nenhuma Operação com Valor TG ou Valor Multas '
+                         f'({descreve_periodo(inicio, fim)}).')
+    return (operacoes, 'operacoes',
+            f'as {quantidade} Operações do Dashboard de Operações de maior Valor TG + Valor '
+            'Multas; em cada uma, a Ficha de maior valor é o caso')
+
+
 def gera_pacote(session, mongodb, mongo_risco, destino, ficha_id: Optional[int] = None,
                 ano: Optional[int] = None, quantidade: int = QUANTIDADE_OPERACOES,
                 quantidade_fotos: int = QUANTIDADE_FOTOS, referencias=REFERENCIAS_NAVI_I,
-                agora: Optional[datetime] = None) -> dict:
-    """Grava o ZIP em `destino` e devolve o índice. `ficha_id`: uma Ficha; senão, as maiores
-    Operações (no `ano`, ou sem filtro).
+                agora: Optional[datetime] = None, operacao_id: Optional[int] = None,
+                inicio: Optional[date] = None, fim: Optional[date] = None) -> dict:
+    """Grava o ZIP em `destino` (caminho ou arquivo binário aberto) e devolve o índice.
+
+    Os casos: `ficha_id`, uma Ficha; `operacao_id`, uma Operação (a Ficha principal dela); sem
+    os dois, as `quantidade` maiores Operações. Nas Operações, as Fichas abertas no `ano` ou de
+    `inicio` a `fim` (o período da tela); sem eles, sem filtro.
 
     `mongodb`: o banco das imagens de escaneamento; `mongo_risco`: o das fotos do Fichas."""
-    if ficha_id and ano:
-        raise ValueError('Informe a Ficha ou o ano, não os dois.')
+    if ficha_id and (ano or operacao_id or inicio or fim):
+        raise ValueError('Com a Ficha, não informe o ano, o período nem a Operação.')
+    if ano and (inicio or fim):
+        raise ValueError('Informe o ano ou o período, não os dois.')
     refs = Referencias(referencias)
     if ficha_id:
         ovr = session.query(OVR).filter(OVR.id == ficha_id).one_or_none()
@@ -1077,25 +1119,30 @@ def gera_pacote(session, mongodb, mongo_risco, destino, ficha_id: Optional[int] 
         casos = [monta_caso(session, mongodb, mongo_risco, ovr, 1, refs, quantidade_fotos)]
         origem = {'modo': 'ficha', 'ficha': ficha_id}
     else:
-        inicio, fim = periodo_do_ano(ano)
-        casos = casos_das_operacoes(session, mongodb, mongo_risco, refs, inicio, fim,
-                                    quantidade, quantidade_fotos)
-        origem = {'modo': 'operacoes', 'ano': ano,
-                  'periodo_de_abertura': descreve_periodo(inicio, fim),
-                  'criterio': f'as {quantidade} Operações do Dashboard de Operações de maior '
-                              'Valor TG + Valor Multas; em cada uma, a Ficha de maior valor é '
-                              'o caso'}
+        if ano:
+            inicio, fim = periodo_do_ano(ano)
+        operacoes, modo, criterio = operacoes_do_pacote(session, operacao_id, inicio, fim,
+                                                        quantidade)
+        casos = casos_das_operacoes(session, mongodb, mongo_risco, refs, operacoes, inicio, fim,
+                                    quantidade_fotos)
+        origem = {'modo': modo, 'ano': ano or ano_inteiro(inicio, fim),
+                  'periodo_de_abertura': descreve_periodo(inicio, fim), 'criterio': criterio}
     indice = monta_indice(casos, origem, refs, quantidade_fotos, agora or datetime.now())
-    grava_zip(Path(destino), indice, casos)
+    grava_zip(destino, indice, casos)
     return indice
 
 
 def nome_do_pacote(ficha_id: Optional[int] = None, ano: Optional[int] = None,
-                   hoje: Optional[date] = None) -> str:
+                   hoje: Optional[date] = None, operacao_id: Optional[int] = None,
+                   inicio: Optional[date] = None, fim: Optional[date] = None) -> str:
+    ano = ano or ano_inteiro(inicio, fim)
     if ficha_id:
         alvo = f'ficha_{ficha_id}'
+    elif operacao_id:
+        alvo = f'operacao_{operacao_id}'
     elif ano:
         alvo = f'operacoes_{ano}'
     else:
-        alvo = 'operacoes'
+        alvo = '_'.join(['operacoes'] + ([f'de_{inicio:%Y%m%d}'] if inicio else []) +
+                        ([f'ate_{fim:%Y%m%d}'] if fim else []))
     return f'estudos_de_caso_{alvo}_{hoje or date.today():%Y%m%d}.zip'

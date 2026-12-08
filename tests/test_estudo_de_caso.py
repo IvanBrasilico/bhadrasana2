@@ -7,6 +7,7 @@ com outra flag, que não é Operação.
 """
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -290,8 +291,11 @@ class TestFicha(EstudoDeCasoTestCase):
     def test_ficha_inexistente_ou_ficha_e_ano(self):
         with self.assertRaisesRegex(ValueError, 'Ficha 999999 não encontrada'):
             self.gera(ficha_id=999999)
-        with self.assertRaisesRegex(ValueError, 'não os dois'):
-            self.gera(ficha_id=1, ano=2026)
+        for parametros in ({'ano': 2026}, {'operacao_id': 1}, {'inicio': date(2026, 1, 1)}):
+            with self.assertRaisesRegex(ValueError, 'Com a Ficha, não informe'):
+                self.gera(ficha_id=1, **parametros)
+        with self.assertRaisesRegex(ValueError, 'o ano ou o período, não os dois'):
+            self.gera(ano=2026, fim=date(2026, 6, 30))
 
 
 class TestOperacoes(EstudoDeCasoTestCase):
@@ -328,6 +332,32 @@ class TestOperacoes(EstudoDeCasoTestCase):
     def test_ano_sem_operacao_com_valor(self):
         with self.assertRaisesRegex(ValueError, 'de 01/01/2024 a 31/12/2024'):
             self.gera(ano=2024)
+
+    def test_periodo_da_tela(self):
+        indice, arquivo_zip = self.gera(inicio=date(2025, 1, 1), fim=date(2025, 12, 31))
+        self.addCleanup(arquivo_zip.close)
+        self.assertEqual([caso['operacao'] for caso in indice['casos']], ['Operação Beta'])
+        self.assertEqual((indice['origem']['modo'], indice['origem']['ano']), ('operacoes', 2025))
+        indice, arquivo_zip = self.gera(inicio=date(2026, 8, 2))
+        self.addCleanup(arquivo_zip.close)
+        self.assertEqual(indice['origem']['periodo_de_abertura'], 'a partir de 02/08/2026')
+        self.assertEqual(indice['casos'][0]['ficha'], self.fichas['menor'].id)   # a principal ficou de fora
+        self.assertIsNone(indice['origem']['ano'])
+
+    def test_uma_operacao(self):
+        alfa, beta, outra = self.flags
+        indice, arquivo_zip = self.gera(operacao_id=alfa.id)
+        self.addCleanup(arquivo_zip.close)
+        self.assertEqual(indice['origem']['modo'], 'operacao')
+        self.assertEqual([(caso['operacao'], caso['ficha']) for caso in indice['casos']],
+                         [('Operação Alfa', self.fichas['principal'].id)])
+        dados = self.dados_do_caso(arquivo_zip, indice['casos'][0]['pasta'])
+        self.assertEqual(dados['operacao']['fichas'], 2)
+        with self.assertRaisesRegex(ValueError, 'Operação Beta: nenhuma Ficha aberta no período'):
+            self.gera(operacao_id=beta.id, ano=2026)
+        for flag_id in (outra.id, -1, 999):       # outra flag e categoria virtual não são Operações
+            with self.assertRaisesRegex(ValueError, f'Operação {flag_id} não encontrada'):
+                self.gera(operacao_id=flag_id)
 
 
 class TestCasosDeBorda(EstudoDeCasoTestCase):
@@ -396,6 +426,20 @@ class TestRegras(unittest.TestCase):
         self.assertEqual(Image.open(io.BytesIO(conteudo)).size, (400, 800))
         pequeno = jpeg(300, 200)
         self.assertIs(pacote.reduz_imagem(pequeno, 2400, so_se_maior=True), pequeno)
+        # foto grande: decodificada já reduzida (draft), mesmo tamanho final
+        self.assertEqual(Image.open(io.BytesIO(pacote.reduz_imagem(jpeg(4000, 3000), 800))).size, (800, 600))
+
+    def test_nome_do_pacote(self):
+        hoje = date(2026, 12, 7)
+        self.assertEqual(pacote.nome_do_pacote(7, hoje=hoje), 'estudos_de_caso_ficha_7_20261207.zip')
+        self.assertEqual(pacote.nome_do_pacote(operacao_id=45, hoje=hoje), 'estudos_de_caso_operacao_45_20261207.zip')
+        self.assertEqual(pacote.nome_do_pacote(hoje=hoje, inicio=date(2026, 1, 1), fim=date(2026, 12, 31)),
+                         'estudos_de_caso_operacoes_2026_20261207.zip')
+        self.assertEqual(pacote.nome_do_pacote(hoje=hoje, inicio=date(2026, 2, 1), fim=date(2026, 6, 30)),
+                         'estudos_de_caso_operacoes_de_20260201_ate_20260630_20261207.zip')
+        self.assertEqual(pacote.nome_do_pacote(hoje=hoje, fim=date(2026, 6, 30)),
+                         'estudos_de_caso_operacoes_ate_20260630_20261207.zip')
+        self.assertEqual(pacote.nome_do_pacote(hoje=hoje), 'estudos_de_caso_operacoes_20261207.zip')
 
     def test_formatacao(self):
         self.assertEqual(pacote.br_moeda(Decimal('5397750')), 'R$ 5.397.750,00')
@@ -426,6 +470,111 @@ class TestRegras(unittest.TestCase):
                                side_effect=[OperationalError('SELECT', {}, Exception('Unknown column')), 'CE']):
             self.assertEqual(pacote.carrega_conhecimento(session, CE1), 'CE')
         session.rollback.assert_called_once()
+
+
+class TestBotoesDoDashboard(EstudoDeCasoTestCase):
+    """Os botões da tela Dashboard de Operações (07/12/2026): a rota que devolve o ZIP e os links da tela."""
+
+    CONFIG = ('dbsession', 'mongodb', 'mongo_risco', 'LOGIN_DISABLED')
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from tests.app_creator import app
+        from bhadrasana.routes.operacoes_dashboard import dashboard_app
+        if 'dashboard_operacoes' not in app.view_functions:
+            dashboard_app(app)
+        cls.app = app
+        cls.config_antes = {chave: app.config.get(chave) for chave in cls.CONFIG}
+        app.config.update(dbsession=cls.session, mongodb=cls.mongodb, mongo_risco=cls.mongo_risco,
+                          LOGIN_DISABLED=True)
+        cls.cliente = app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.config.update(cls.config_antes)
+        super().tearDownClass()
+
+    def baixa(self, **parametros):
+        resposta = self.cliente.get('/operacoes_dashboard/estudos_de_caso', query_string=parametros)
+        self.assertEqual((resposta.status_code, resposta.mimetype), (200, 'application/zip'))
+        arquivo_zip = zipfile.ZipFile(io.BytesIO(resposta.get_data()))
+        self.addCleanup(arquivo_zip.close)
+        indice = json.loads(arquivo_zip.read('indice.json').decode('utf-8'))
+        return resposta.headers['Content-Disposition'], indice, arquivo_zip
+
+    def erro(self, status, **parametros) -> str:
+        resposta = self.cliente.get('/operacoes_dashboard/estudos_de_caso', query_string=parametros)
+        self.assertEqual((resposta.status_code, resposta.mimetype), (status, 'text/plain'))
+        return resposta.get_data(as_text=True)
+
+    def html(self, base_url='http://localhost/', **parametros) -> str:
+        resposta = self.cliente.get('/operacoes_dashboard', query_string=parametros, base_url=base_url)
+        self.assertEqual(resposta.status_code, 200)
+        return resposta.get_data(as_text=True)
+
+    def test_zip_da_ficha(self):
+        id_ficha = self.fichas['principal'].id
+        disposicao, indice, arquivo_zip = self.baixa(ficha=id_ficha)
+        self.assertIn(f'estudos_de_caso_ficha_{id_ficha}_{date.today():%Y%m%d}.zip', disposicao)
+        self.assertEqual(indice['origem'], {'modo': 'ficha', 'ficha': id_ficha})
+        self.assertIn('SKILL.md', arquivo_zip.namelist())
+        self.assertIn(f'caso_01_ficha_{id_ficha}/fotos/foto_10.jpg', arquivo_zip.namelist())
+
+    def test_zip_da_operacao_e_das_maiores_com_o_periodo(self):
+        alfa = self.flags[0]
+        disposicao, indice, _ = self.baixa(flag_id=alfa.id, abertura_inicio='2026-01-01', abertura_fim='2026-12-31')
+        self.assertIn(f'estudos_de_caso_operacao_{alfa.id}_', disposicao)
+        self.assertEqual((indice['origem']['modo'], indice['origem']['ano']), ('operacao', 2026))
+        self.assertEqual([caso['operacao'] for caso in indice['casos']], ['Operação Alfa'])
+        disposicao, indice, _ = self.baixa(abertura_inicio='2025-01-01', abertura_fim='2025-12-31')
+        self.assertIn('estudos_de_caso_operacoes_2025_', disposicao)
+        self.assertEqual([caso['operacao'] for caso in indice['casos']], ['Operação Beta'])
+        _, indice, _ = self.baixa()
+        self.assertEqual([caso['operacao'] for caso in indice['casos']], ['Operação Alfa', 'Operação Beta'])
+
+    def test_erros_voltam_em_texto_para_a_tela(self):
+        self.assertEqual(self.erro(400, ficha=999999), 'Ficha 999999 não encontrada.')
+        self.assertEqual(self.erro(400, flag_id=-1), 'Operação -1 não encontrada.')
+        self.assertIn('Nenhuma Operação com Valor TG ou Valor Multas',
+                      self.erro(400, abertura_inicio='2024-01-01', abertura_fim='2024-12-31'))
+        with mock.patch.object(pacote, 'gera_pacote', side_effect=RuntimeError('mongodb://usuario:senha@host')):
+            mensagem = self.erro(500, ficha=self.fichas['principal'].id)
+        self.assertNotIn('senha', mensagem)                         # o detalhe só no log
+        self.assertIn('log do Fichas', mensagem)
+
+    def test_exige_login(self):
+        self.app.config['LOGIN_DISABLED'] = False
+        self.addCleanup(self.app.config.update, LOGIN_DISABLED=True)
+        resposta = self.cliente.get('/operacoes_dashboard/estudos_de_caso', query_string={'ficha': 1})
+        self.assertIn(resposta.status_code, (302, 401))
+        self.assertNotEqual(resposta.mimetype, 'application/zip')
+
+    def test_botoes_na_tela(self):
+        html = self.html(abertura_inicio='2026-01-01', abertura_fim='2026-12-31')
+        self.assertIn('href="/operacoes_dashboard/estudos_de_caso?abertura_inicio=2026-01-01&amp;'
+                      'abertura_fim=2026-12-31"', html)
+        self.assertIn('Estudos de caso: as 5 maiores Operações (ZIP)', html)
+        alfa = self.flags[0]
+        html = self.html(flag_id=alfa.id)
+        self.assertIn(f'href="/operacoes_dashboard/estudos_de_caso?flag_id={alfa.id}"', html)
+        self.assertIn('Estudo de caso desta Operação (ZIP)', html)
+        for chave in ('principal', 'menor'):
+            self.assertIn(f'href="/operacoes_dashboard/estudos_de_caso?ficha={self.fichas[chave].id}"', html)
+        self.assertNotIn('as 5 maiores Operações', html)
+        html = self.html(flag_id=-1)                                # categoria virtual: sem o botão da Operação
+        self.assertNotIn('desta Operação', html)
+        self.assertIn('id="estudo_de_caso_aviso"', html)
+        html = self.html(flag_id=self.flags[1].id, abertura_inicio='2026-01-01')   # Beta sem Ficha no período
+        self.assertNotIn('desta Operação', html)
+
+    def test_links_com_o_prefixo_do_proxy(self):
+        for parametros in ({}, {'flag_id': self.flags[0].id}):
+            html = self.html(base_url='http://localhost/bhadrasana2/', **parametros)
+            links = re.findall(r'class="[^"]*estudo-de-caso"[^>]*href="([^"]+)"', html)
+            self.assertTrue(links)
+            self.assertTrue(all(link.startswith('/bhadrasana2/operacoes_dashboard/estudos_de_caso') for link in links),
+                            links)
 
 
 if __name__ == '__main__':  # pragma: no cover

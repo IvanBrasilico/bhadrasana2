@@ -30,6 +30,24 @@
         <div id="periodo_abertura"><small>Período de abertura da Ficha: <b>{{ descricao_periodo }}</b></small></div>
     </form>
 
+    {# Estudos de caso (07/12/2026): o ZIP do script estudo_de_caso.py, com o período da tela #}
+    <div id="estudos_de_caso" style="margin: 8px 0;">
+        {% if resumo %}
+        <a class="btn btn-default btn-sm estudo-de-caso" href="{{ url_for('estudos_de_caso_zip', **periodo) }}"
+           title="As 5 Operações de maior Valor TG + Valor Multas do período; em cada uma, a Ficha de maior valor">
+            Estudos de caso: as 5 maiores Operações (ZIP)</a>
+        {% elif operacao_atual and operacao_atual.id > 0 and dados.total_ovrs %}
+        <a class="btn btn-default btn-sm estudo-de-caso"
+           href="{{ url_for('estudos_de_caso_zip', flag_id=operacao_atual.id, **periodo) }}"
+           title="A Ficha de maior Valor TG + Valor Multas da Operação, com o contexto da Operação">
+            Estudo de caso desta Operação (ZIP)</a>
+        {% endif %}
+        {% if resumo or dados.total_ovrs %}
+        <small>ZIP com os dados do CE, o escaneamento e as fotos da RVF, para uma IA montar a
+            apresentação{% if dados %}. De uma Ficha só: o ZIP na linha dela{% endif %}.</small>
+        {% endif %}
+    </div>
+
     {% if resumo %}
     <div class="table">
         <h2>Resumo das operações</h2>
@@ -190,6 +208,7 @@
                 <th>TGs</th>
                 <th>Valor TG</th>
                 <th>Valor Multas</th>
+                <th>Estudo de caso</th>
             </tr>
             </thead>
             <tbody>
@@ -205,6 +224,8 @@
                 <td>{{ ovr.qtd_tgs }}</td>
                 <td>R$ {{ ovr.valor_tgs|br_currency }}</td>
                 <td>R$ {{ ovr.valor_multas|br_currency }}</td>
+                <td><a class="estudo-de-caso" href="{{ url_for('estudos_de_caso_zip', ficha=ovr.id) }}"
+                       title="Baixar o estudo de caso da Ficha {{ ovr.id }} (ZIP)">ZIP</a></td>
             </tr>
             {% endfor %}
             </tbody>
@@ -302,8 +323,91 @@
 <div id="bottom" class="row col-sm-12">
     AJNA - Receita Federal do Brasil 2017
 </div>
+{# O aviso do estudo de caso fica fixo no canto: o link clicado pode estar no fim da página #}
+<div id="estudo_de_caso_aviso" class="alert" role="status" aria-live="polite"
+     style="display: none; position: fixed; right: 16px; bottom: 16px; z-index: 1050; max-width: 460px;">
+    <button type="button" class="close" aria-label="Fechar">&times;</button>
+    <span class="mensagem"></span>
+</div>
 {% endblock %} {% block scripts %} {{super()}}
 <script>
+    // Estudos de caso: baixa o ZIP sem sair da tela, com o aviso enquanto o servidor gera.
+    // Um pacote por vez; sem fetch (navegador antigo), o link baixa direto.
+    var aviso = $('#estudo_de_caso_aviso');
+    var escondeAviso = null;
+
+    function mostraAviso(classe, mensagem, segundos) {
+        clearTimeout(escondeAviso);
+        aviso.removeClass('alert-info alert-success alert-danger').addClass(classe);
+        aviso.find('.mensagem').text(mensagem);
+        aviso.show();
+        if (segundos) {
+            escondeAviso = setTimeout(function () { aviso.fadeOut(); }, segundos * 1000);
+        }
+    }
+
+    aviso.find('.close').click(function () { aviso.hide(); });
+
+    function nomeDoArquivo(disposicao) {
+        var achado = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposicao || '');
+        return achado ? decodeURIComponent(achado[1]) : 'estudos_de_caso.zip';
+    }
+
+    function erroDaResposta(resposta) {
+        var tipo = resposta.headers.get('Content-Type') || '';
+        if (resposta.ok) {   // o login (sessão expirada) volta em HTML
+            return Promise.resolve('A sessão pode ter expirado: recarregue a página e tente de novo.');
+        }
+        if (tipo.indexOf('text/plain') === 0) {
+            return resposta.text();
+        }
+        return Promise.resolve('O servidor não respondeu (erro ' + resposta.status + '). Se foram as 5 ' +
+            'maiores Operações, tente uma Operação ou uma Ficha de cada vez.');
+    }
+
+    $('a.estudo-de-caso').click(function (evento) {
+        if (!window.fetch || !window.URL || !window.Promise) {
+            return;
+        }
+        evento.preventDefault();
+        var links = $('a.estudo-de-caso');
+        if (links.hasClass('disabled')) {
+            return;
+        }
+        links.addClass('disabled').attr('aria-disabled', 'true');
+        mostraAviso('alert-info', 'Gerando o pacote de estudos de caso... Pode levar até um minuto; ' +
+            'o download começa sozinho.');
+        fetch(this.href, {credentials: 'same-origin'}).then(function (resposta) {
+            var tipo = resposta.headers.get('Content-Type') || '';
+            if (!resposta.ok || tipo.indexOf('application/zip') !== 0) {
+                return erroDaResposta(resposta).then(function (mensagem) {
+                    throw new Error(mensagem);
+                });
+            }
+            var nome = nomeDoArquivo(resposta.headers.get('Content-Disposition'));
+            return resposta.blob().then(function (conteudo) {
+                var endereco = URL.createObjectURL(conteudo);
+                var baixar = document.createElement('a');
+                baixar.href = endereco;
+                baixar.download = nome;
+                document.body.appendChild(baixar);
+                baixar.click();
+                document.body.removeChild(baixar);
+                setTimeout(function () { URL.revokeObjectURL(endereco); }, 10000);
+                mostraAviso('alert-success', 'Pacote baixado: ' + nome + '. Entregue o ZIP à IA e peça a ' +
+                    'apresentação (as instruções estão no SKILL.md, dentro do ZIP).', 15);
+            });
+        }).catch(function (erro) {
+            var mensagem = erro && erro.message;
+            if (!mensagem || erro.name === 'TypeError') {
+                mensagem = 'Falha de conexão ao gerar o pacote. Tente de novo.';
+            }
+            mostraAviso('alert-danger', mensagem);
+        }).then(function () {
+            links.removeClass('disabled').removeAttr('aria-disabled');
+        });
+    });
+
     // Atalho de ano: preenche o período de 01/01 a 31/12 do ano e filtra
     $('#ano_atalho').change(function () {
         var ano = $(this).val();

@@ -66,8 +66,16 @@ Ao investigar comportamento que não está neste repo, procurar nesses projetos 
 - `bhadrasana/estudo_de_caso/` (23/11/2026) — pacote ZIP de **estudos de caso para apresentação**: dados da Ficha e
   do CE para o slide de abertura, escaneamento do contêiner, amostra das fotos da RVF em miniatura e um `SKILL.md` com
   as instruções para uma IA montar o PowerPoint (três slides por caso). Só lê. Script:
-  `bhadrasana/scripts/estudo_de_caso.py` (`--ficha`, `--ano` ou nada = as 5 maiores Operações do Dashboard por Valor
-  TG + Valor Multas; em cada Operação, o caso é a Ficha de maior valor). O escaneamento é achado por contêiner + data
+  `bhadrasana/scripts/estudo_de_caso.py` (`--ficha`, `--operacao`, `--ano` ou nada = as 5 maiores Operações do
+  Dashboard por Valor TG + Valor Multas; em cada Operação, o caso é a Ficha de maior valor). **Na tela** (07/12/2026):
+  botões do Dashboard de Operações (resumo, tela da Operação e ZIP em cada Ficha) chamam a rota
+  `/operacoes_dashboard/estudos_de_caso` (`estudos_de_caso_zip`, `login_required`, gera em memória e devolve o ZIP;
+  erro do pedido = 400 em texto, que o JS mostra no aviso). Síncrona: as 5 maiores podem passar do timeout do
+  gunicorn (sem `-t` no `.conf` do repositório = 30 s); o tempo de cada pacote vai para o log. **A tela em uso é a do
+  narcos-django** (o Dashboard de Operações já é servido por `narcos-django/fichas`): lá o gerador foi portado para
+  os models do Django em `fichas/services/estudo_de_caso.py` (view `fichas/views/estudo_de_caso.py`, rota
+  `/fichas/operacoes/estudos-de-caso/`, SKILL em `fichas/dados/SKILL_estudos_de_caso.md`); a cópia daqui fica para o
+  script e para a tela legada. Mudar a regra ou os campos pede espelhar lá. O escaneamento é achado por contêiner + data
   (a regra e os dias vão no pacote, para conferir). Lê as tabelas de portos e NCM do `../navi-i`, se estiver ao lado.
   Mudar os campos do `dados.json` pede mudar o `SKILL.md` (o teste confere os nomes). Manual: seção no
   `ajna_docs/docs2.0/docs/fichas/operacoes_dashboard.md`.

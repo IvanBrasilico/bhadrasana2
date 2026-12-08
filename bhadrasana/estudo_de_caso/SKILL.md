@@ -67,8 +67,10 @@ um tom de destaque (`C00000` para os números do resultado), fontes Calibri (cor
 ### Slide de abertura da apresentação
 
 Título do tema (pergunte se não foi dado; sugestão: "Estudos de caso"), subtítulo com a origem do `indice.json`
-(por exemplo "Operações de maior valor – Fichas abertas de 01/01/2026 a 31/12/2026") e a data. Se houver mais de três
-casos, um slide de sumário com os títulos.
+(por exemplo "Operações de maior valor – Fichas abertas de 01/01/2026 a 31/12/2026") e a data. A `origem.modo` diz de
+onde vieram os casos: `ficha` (uma Ficha), `operacao` (uma Operação; o subtítulo é o nome dela, em
+`casos[0].operacao`) ou `operacoes` (as maiores Operações do `periodo_de_abertura`). Se houver mais de três casos, um
+slide de sumário com os títulos.
 
 ### Três slides por caso, nesta ordem
 

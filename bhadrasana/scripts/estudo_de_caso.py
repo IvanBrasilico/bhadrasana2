@@ -10,6 +10,9 @@ Mongo das imagens de escaneamento; MONGODB_RISCO, o Mongo das fotos):
     python bhadrasana/scripts/estudo_de_caso.py                 # 5 maiores Operações, sem filtro
     python bhadrasana/scripts/estudo_de_caso.py --ano 2026      # Fichas abertas em 2026
     python bhadrasana/scripts/estudo_de_caso.py --ficha 123456  # uma Ficha
+    python bhadrasana/scripts/estudo_de_caso.py --operacao 45   # uma Operação (id da flag)
+
+Os mesmos pacotes saem pelos botões da tela Dashboard de Operações (07/12/2026).
 
 Só lê: nada é gravado no banco nem no GridFS.
 """
@@ -45,6 +48,8 @@ def conecta():
 @click.command()
 @click.option('--ficha', type=int,
               help='Id da Ficha (o da URL /ovr?id=...). Sem --ficha: as maiores Operações.')
+@click.option('--operacao', type=int,
+              help='Id da flag da Operação (o flag_id da tela): o caso é a Ficha de maior valor.')
 @click.option('--ano', type=int,
               help='Só as Fichas abertas no ano (o atalho de ano do Dashboard de Operações).')
 @click.option('--quantidade', type=click.IntRange(1, 50), default=pacote.QUANTIDADE_OPERACOES,
@@ -55,19 +60,19 @@ def conecta():
               help='Pasta do ZIP ou o caminho do arquivo .zip.')
 @click.option('--referencias', type=click.Path(), default=str(pacote.REFERENCIAS_NAVI_I),
               help='Pasta das tabelas do NAVI-I (portos e NCM); sem ela, só os códigos.')
-def gera(ficha, ano, quantidade, fotos, saida, referencias):
-    """Gera o pacote de estudos de caso: de uma Ficha (--ficha), das maiores Operações no ano
-    (--ano) ou de todo o período."""
-    if ficha and ano:
-        raise click.UsageError('Use --ficha ou --ano, não os dois.')
+def gera(ficha, operacao, ano, quantidade, fotos, saida, referencias):
+    """Gera o pacote de estudos de caso: de uma Ficha (--ficha), de uma Operação (--operacao)
+    ou das maiores Operações no ano (--ano) ou de todo o período."""
+    if ficha and (ano or operacao):
+        raise click.UsageError('Com --ficha, não use --ano nem --operacao.')
     destino = Path(saida)
     if destino.suffix.lower() != '.zip':
-        destino = destino / pacote.nome_do_pacote(ficha, ano)
+        destino = destino / pacote.nome_do_pacote(ficha, ano, operacao_id=operacao)
     session, mongodb, mongo_risco = conecta()
     try:
         indice = pacote.gera_pacote(session, mongodb, mongo_risco, destino, ficha_id=ficha,
                                     ano=ano, quantidade=quantidade, quantidade_fotos=fotos,
-                                    referencias=referencias)
+                                    referencias=referencias, operacao_id=operacao)
     except ValueError as erro:
         raise click.ClickException(str(erro))
     finally:

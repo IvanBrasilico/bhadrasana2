@@ -1,10 +1,14 @@
+import time
 from datetime import date, datetime
 from decimal import Decimal
+from io import BytesIO
 from typing import Optional
 
-from flask import render_template, request
+from flask import Response, render_template, request, send_file
 from flask_caching import Cache
+from flask_login import current_user, login_required
 
+from ajna_commons.flask.log import logger
 from bhadrasana.models.operacoes_dashboard import ID_SEM_OPERACAO, listar_operacoes, \
     monta_detalhe_operacao, monta_resumo_operacoes
 
@@ -59,6 +63,28 @@ def descreve_periodo(inicio: Optional[date], fim: Optional[date]) -> str:
     return 'Sem filtro'
 
 
+def texto(mensagem: str, status: int) -> Response:
+    """Resposta em texto puro: o JS da tela mostra a mensagem no aviso."""
+    return Response(mensagem, status=status, mimetype='text/plain')
+
+
+def gera_estudos_de_caso(app):
+    """(ZIP em BytesIO, nome do arquivo, índice) do pacote de estudos de caso pedido na query
+    string: `ficha`, `flag_id` (uma Operação) ou nada (as maiores Operações), com o período."""
+    # import aqui: o pacote usa descreve_periodo e ano_inteiro deste módulo
+    from bhadrasana.estudo_de_caso import pacote
+    ficha = request.args.get('ficha', type=int)
+    flag_id = request.args.get('flag_id', type=int)
+    inicio, fim = (None, None) if ficha else periodo_de_abertura()
+    arquivo = BytesIO()
+    indice = pacote.gera_pacote(app.config['dbsession'], app.config['mongodb'],
+                                app.config['mongo_risco'], arquivo, ficha_id=ficha,
+                                operacao_id=flag_id, inicio=inicio, fim=fim)
+    arquivo.seek(0)
+    nome = pacote.nome_do_pacote(ficha, operacao_id=flag_id, inicio=inicio, fim=fim)
+    return arquivo, nome, indice
+
+
 def dashboard_app(app):
     cache = Cache(config={
         'CACHE_TYPE': 'SimpleCache',
@@ -111,3 +137,28 @@ def dashboard_app(app):
             ano_selecionado=ano_inteiro(inicio, fim),
             flag_sem_filtro=flag_sem_filtro,
         )
+
+    @app.route('/operacoes_dashboard/estudos_de_caso')
+    @login_required
+    def estudos_de_caso_zip():
+        """O pacote ZIP de estudos de caso, o mesmo do script bhadrasana/scripts/estudo_de_caso.py
+        (07/12/2026): de uma Ficha, de uma Operação ou das 5 maiores Operações do período.
+
+        Só lê. Erro do pedido (Ficha ou Operação inexistente, período sem Operação com valor):
+        400 com a mensagem em texto, para a tela mostrar."""
+        comeco = time.monotonic()
+        try:
+            arquivo, nome, indice = gera_estudos_de_caso(app)
+        except ValueError as erro:
+            return texto(str(erro), 400)
+        except Exception as erro:  # a tela mostra o aviso; o detalhe fica no log
+            logger.error(f'Estudos de caso ({request.query_string.decode()}): {erro}',
+                         exc_info=True)
+            app.config['dbsession'].rollback()
+            return texto('Erro ao gerar o pacote de estudos de caso; o detalhe ficou no log do '
+                         'Fichas.', 500)
+        logger.info(f"Estudos de caso pela tela: {nome}, {len(indice['casos'])} caso(s), "
+                    f'{time.monotonic() - comeco:.1f} s, usuário '
+                    f"{getattr(current_user, 'name', '')}")
+        return send_file(arquivo, mimetype='application/zip', as_attachment=True,
+                         download_name=nome)
