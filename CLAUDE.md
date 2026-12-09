@@ -18,7 +18,7 @@
 
 **Padrão de todos os módulos** (usuário, 29/10/2026): testes abrangentes, com cobertura medida; boas práticas — gate
 de qualidade (pytest com coverage, flake8, bandit, radon) e CI/CD (o GitLab interno não tem runner: o gate roda local e
-no `tox`, no modelo do `qualidade_navii.py` do virasana); e manual do usuário em site MkDocs (`ajna_docs/docs2.0`,
+no `tox`, no modelo do `qualidade_navii.py` do virasana); e manual do usuário em site MkDocs (`navi-dados/manual`,
 publicado em `/ajna/`). Funcionalidade nova só está pronta com testes, gate e manual atualizado. Aqui o gate é o
 `tox` (ver "Como rodar os testes"), comparado com a linha de base das falhas antigas.
 
@@ -78,7 +78,7 @@ Ao investigar comportamento que não está neste repo, procurar nesses projetos 
   script e para a tela legada. Mudar a regra ou os campos pede espelhar lá. O escaneamento é achado por contêiner + data
   (a regra e os dias vão no pacote, para conferir). Lê as tabelas de portos e NCM do `../navi-i`, se estiver ao lado.
   Mudar os campos do `dados.json` pede mudar o `SKILL.md` (o teste confere os nomes). Manual: seção no
-  `ajna_docs/docs2.0/docs/fichas/operacoes_dashboard.md`.
+  `navi-dados/manual/docs/fichas/operacoes_dashboard.md`.
 - `bhadrasana/security/check.py` — checagens de segurança/permissão.
 - `tests/` — pytest; `tests/app_creator.py` monta uma app de teste com SQLite em memória + `mongomock`, e semeia usuários/setores fixos para os testes.
 
