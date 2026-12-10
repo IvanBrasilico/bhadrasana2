@@ -18,7 +18,7 @@
 
 **Padrão de todos os módulos** (usuário, 29/10/2026): testes abrangentes, com cobertura medida; boas práticas — gate
 de qualidade (pytest com coverage, flake8, bandit, radon) e CI/CD (o GitLab interno não tem runner: o gate roda local e
-no `tox`, no modelo do `qualidade_navii.py` do virasana); e manual do usuário em site MkDocs (`navi-dados/manual`,
+no `tox`, no modelo do `qualidade_navi_i.py` do navi-i); e manual do usuário em site MkDocs (`navi-dados/manual`,
 publicado em `/ajna/`). Funcionalidade nova só está pronta com testes, gate e manual atualizado. Aqui o gate é o
 `tox` (ver "Como rodar os testes"), comparado com a linha de base das falhas antigas.
 
@@ -33,6 +33,15 @@ publicado em `/ajna/`). Funcionalidade nova só está pronta com testes, gate e 
 ## Dependências de repositórios irmãos
 
 Este repo **não é autocontido** — depende de projetos irmãos no mesmo nível de diretório (referenciados via `sys.path.insert`/symlink, não via pip):
+
+> **10/12/2026: o virasana, o ajna_api e o ajna_docs foram desligados e apagados do servidor** (diretórios e venvs;
+> `navi-dados/PLANO_FIM_LEGADO.md`, seção 9). O Fichas em produção punha os três no `sys.path`
+> (`wsgi_production.py`) e importa na subida o `ajna_commons` e o `virasana.integracao`. **Antes de reiniciar o
+> `bhadrasana2` no servidor**, conferir com o comando da seção 9.1 do plano que os módulos ainda são achados (na venv
+> dele ou nas pastas); se não, pôr de volta só o código, do GitLab. As rotas de imagem do virasana (`/virasana/image`,
+> `/mini1`, `/summary`) saíram: as telas daqui que as usam ficam sem imagem. Nesta máquina os repositórios irmãos
+> seguem no disco para os testes. O workflow abaixo sobre conferir o virasana depois de mudar os modelos que ele
+> importava não vale mais.
 
 - `ajna_commons` — conf, login, logging. O código vivo está em `../ajna_docs/commons/ajna_commons` (ver [../ajna_docs/CLAUDE.md](../ajna_docs/CLAUDE.md)). A junction `bhadrasana2/ajna_commons` aponta para `../ajna_docs/ajna_commons/commons`, que não existe nesta máquina (symlink do git virou arquivo texto no Windows); o repo `../ajna_commons` separado é uma cópia de 2019, desatualizada — não usar.
 - `../virasana` — integração Mercante e outras (ex.: `virasana.integracao.mercante.mercantealchemy`, usado em `tests/app_creator.py`). Tem seu próprio [CLAUDE.md](../virasana/CLAUDE.md).
@@ -57,11 +66,11 @@ Ao investigar comportamento que não está neste repo, procurar nesses projetos 
   classe daqui (virasana). O NAVI-I tem a mesma troca na cópia dele.
 - `bhadrasana/forms/` — WTForms.
 - `bhadrasana/templates/` — Jinja2, estende `layout.html`/`new_base.html` (Bootstrap).
-- `bhadrasana/scripts/` — scripts de manutenção/importação standalone (ex.: `importa_tgs.py`, `exporta_para_impala_RD.py`). `fma_update.py` (rodava no cron, de hora em hora, até 10/11/2026) consulta as **FMAs eletrônicas** (Fichas de Mercadoria Abandonada, que os recintos são obrigados a informar) na API da Janela Única Portuária e abre automaticamente uma **Ficha OVR por FMA** (`tipooperacao = 0`, "Mercadoria Abandonada"; com CE, recinto, data de entrada e consignatário) para acompanhar o procedimento até a retomada pelo importador ou o perdimento. É a fonte oficial de **carga abandonada** do AJNA (útil ao ciclo de vida e ao risco, no virasana). **Cópia no NAVI-Dados**
+- `bhadrasana/scripts/` — scripts de manutenção/importação standalone (ex.: `importa_tgs.py`, `exporta_para_impala_RD.py`). `fma_update.py` (rodava no cron, de hora em hora, até 10/11/2026; **apagado em 10/12/2026**) consultava as **FMAs eletrônicas** (Fichas de Mercadoria Abandonada, que os recintos são obrigados a informar) na API da Janela Única Portuária e abre automaticamente uma **Ficha OVR por FMA** (`tipooperacao = 0`, "Mercadoria Abandonada"; com CE, recinto, data de entrada e consignatário) para acompanhar o procedimento até a retomada pelo importador ou o perdimento. É a fonte oficial de **carga abandonada** do AJNA (útil ao ciclo de vida e ao risco, no virasana). **Cópia no NAVI-Dados**
   (09/11/2026, fase L3 do fim de vida do virasana): `navi-dados/f3/src/navi_dados/periodico/fma.py`, copiado igual.
   **Desde 10/11/2026 é ele que abre as Fichas de FMA**, de hora em hora no periódico do NAVI-Dados; o cron deste script
-  foi desligado (`navi-dados/PLANO_SIVANA_FMA.md`). O script fica só como volta, até ser apagado depois de alguns dias
-  estáveis. A regra da Ficha de FMA agora se muda lá.
+  foi desligado (`navi-dados/PLANO_SIVANA_FMA.md`) e o script apagado daqui em 10/12/2026 (fica no histórico do git).
+  A regra da Ficha de FMA agora se muda lá.
 - `bhadrasana/docx/` — geração de documentos Word a partir de modelos `.docx`.
 - `bhadrasana/estudo_de_caso/` (23/11/2026) — pacote ZIP de **estudos de caso para apresentação**: dados da Ficha e
   do CE para o slide de abertura, escaneamento do contêiner, amostra das fotos da RVF em miniatura e um `SKILL.md` com
@@ -95,7 +104,8 @@ no Servidor. Regras:
   ex.: `redirect('bagagens?...')`). **Rotas índice com `strict_slashes=False`**: o redirect
   automático da barra final (`/tela` → `/tela/`) sai com o Host interno e quebra atrás do proxy
   (foi o caso de `/entregas_cnpj` em 01/10/2026).
-- Link para a outra app usa o prefixo dela fixo: `/bhadrasana2/...` ou `/virasana/...`.
+- Link para a outra app usa o prefixo dela fixo: `/navi_i/...`, `/navie/...` ou `/navi_dados/...` (o `/virasana/...`
+  saiu do ar em 10/12/2026).
 - Teste montando a app no prefixo (modelo: `tests/test_prefixo_proxy.py`, no repo `../navi-i`):
   abre cada tela com e sem barra final sem redirect e confere que todo `href`/`src`/`action`/URL do
   JS começa com o prefixo.
@@ -142,8 +152,5 @@ Essas migrações são objetivos de médio/longo prazo. Não iniciar trabalho ne
 - Rodar `pytest` (e `flake8`/`bandit` quando pertinente) antes de dar uma tarefa como concluída — **só os testes
   necessários** (pedido do usuário, 22/10/2026): numa mudança localizada, os arquivos de teste da área
   (`pytest tests/test_x.py ...`), não a suíte inteira. Ao terminar, dizer o que rodou e **oferecer** a suíte
-  completa — não rodar sem o usuário aceitar, salvo mudança ampla ou em código compartilhado. Mudança no que o
-  virasana importa daqui (os modelos das telas Bagagens e API Recintos: `bhadrasana/models/apirecintos.py`,
-  `apirecintos_risco.py`, `ovr.py`, `rvf.py`, `laudo.py`, `ovrmanager.get_recintos_api`) pode quebrar o virasana, que
-  está em fim de vida e sem gate: conferir que ele sobe e que `/virasana/bagagens` e `/virasana/eventos` respondem
-  (ver o `CLAUDE.md` de lá).
+  completa — não rodar sem o usuário aceitar, salvo mudança ampla ou em código compartilhado. (Até 10/12/2026, mudar
+  os modelos que o virasana importava daqui pedia conferir o virasana; ele saiu do servidor nessa data.)
