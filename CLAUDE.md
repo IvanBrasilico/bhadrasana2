@@ -154,3 +154,23 @@ Essas migrações são objetivos de médio/longo prazo. Não iniciar trabalho ne
   (`pytest tests/test_x.py ...`), não a suíte inteira. Ao terminar, dizer o que rodou e **oferecer** a suíte
   completa — não rodar sem o usuário aceitar, salvo mudança ampla ou em código compartilhado. (Até 10/12/2026, mudar
   os modelos que o virasana importava daqui pedia conferir o virasana; ele saiu do servidor nessa data.)
+
+## Estilo de comunicação: ~80% ASD-STE100, adaptado (experimento desde 15/12/2026)
+
+Pedido do usuário. Vale para explicações técnicas, resumos, revisões de código, saídas de terminal e documentos técnicos
+(BACKLOG, planos, `CONTEXTO.md`). Os princípios do ASD-STE100 (Simplified Technical English) valem em português, com
+rigor de cerca de 80%:
+
+- Frases curtas e diretas: no máximo 20 a 25 palavras.
+- Voz ativa; imperativo nas instruções e nos passos.
+- Uma ideia ou uma ação por frase.
+- O mesmo termo para a mesma entidade do código, variável ou componente.
+- Sem enchimento, rodeio ou metacomentário ("Segue...", "Agora vou...").
+
+**Quando relaxar.** Não sacrificar a precisão técnica, os casos-limite ou a nuance de arquitetura para encurtar frases.
+Relaxar ao explicar trade-offs complexos, concorrência ou falhas em várias etapas; ao escrever documento formal de
+projeto, proposta ou o manual do usuário; quando a concisão esconderia uma premissa ou um risco.
+
+**Avaliação.** É um experimento. Saída escaneável por padrão. Quando a tarefa pedir explicação mais densa, marcar o
+motivo numa linha (ex.: `[Expandido para os casos-limite]`) e seguir. Se o usuário pedir outro nível de detalhe ou
+apontar algo que faltou, apertar ou soltar o rigor.
