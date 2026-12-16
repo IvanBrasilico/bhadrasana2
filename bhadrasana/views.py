@@ -41,6 +41,7 @@ from flask_wtf.csrf import CSRFProtect
 from plotly.subplots import make_subplots
 
 from bhadrasana.conf import APP_PATH
+from bhadrasana.login_destino import depois_do_login
 from bhadrasana.models import get_usuario_telegram, Usuario, get_usuario, Setor
 from bhadrasana.models.ovr import OKRObjective
 from bhadrasana.models.ovrmanager import get_ovr_responsavel, \
@@ -59,7 +60,8 @@ def configure_app(mongodb, sqlsession, mongo_risco):
 
     @app.route('/bhadrasana2/login', methods=['GET', 'POST'])
     def bhadrasana_login():
-        return login_ajna.login_view(request)
+        # Depois do login, volta para a tela que o usuário pediu (?next=), não para a home.
+        return depois_do_login(login_ajna.login_view(request))
 
     login_ajna.login_manager.login_view = 'bhadrasana_login'
     app.config['REMEMBER_COOKIE_PATH'] = '/bhadrasana2'
