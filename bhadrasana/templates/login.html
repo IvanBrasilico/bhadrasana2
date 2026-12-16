@@ -37,8 +37,17 @@
         $('#loginmodal').modal();
         {% endif %}
     })
+    // Caminho fixo no prefixo da app (/bhadrasana2/login_certificado): é o único que o
+    // Apache cobre com SSLVerifyClient. O link relativo e o url_for davam
+    // /bhadrasana2/bhadrasana2/login_certificado, sem certificado (exigia dois cliques).
+    var URL_LOGIN_CERTIFICADO = {{ (request.script_root ~ '/login_certificado') | tojson }};
+    var NEXT_LOGIN = {{ (request.args.get('next') or '') | tojson }};
     function login_certificado(campo) {
-        window.location.assign('login_certificado')
+        var destino = URL_LOGIN_CERTIFICADO;
+        if (NEXT_LOGIN) {
+            destino += '?next=' + encodeURIComponent(NEXT_LOGIN);
+        }
+        window.location.assign(destino);
     }
 
 </script> {% endblock %}

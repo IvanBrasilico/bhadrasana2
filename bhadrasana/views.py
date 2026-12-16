@@ -41,7 +41,7 @@ from flask_wtf.csrf import CSRFProtect
 from plotly.subplots import make_subplots
 
 from bhadrasana.conf import APP_PATH
-from bhadrasana.login_destino import depois_do_login
+from bhadrasana.login_destino import depois_do_login, volta_para_destino
 from bhadrasana.models import get_usuario_telegram, Usuario, get_usuario, Setor
 from bhadrasana.models.ovr import OKRObjective
 from bhadrasana.models.ovrmanager import get_ovr_responsavel, \
@@ -75,6 +75,8 @@ def configure_app(mongodb, sqlsession, mongo_risco):
     app.config['SECRET_KEY'] = SECRET
     app.config['SESSION_TYPE'] = 'filesystem'
     login_ajna.configure(app)
+    # Login com certificado também volta para a tela pedida (?next=), não para a home.
+    volta_para_destino(app, 'commons.login_certificado')
     print('Setando dbsession fora...')
 
     DBUser.alchemy_class = Usuario
